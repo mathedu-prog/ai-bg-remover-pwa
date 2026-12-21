@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<!-- viewport-fit=cover：讓內容延伸到瀏覽器安全區（瀏海 / 圓角），搭配 env(safe-area-inset-*) 使用 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI 智慧去背｜純前端離線・輸出透明 PNG</title>
+<meta name="description" content="純前端 AI 圖片自動去背，圖片不離開你的裝置；支援離線使用、安裝成 APP，輸出 32-bit Alpha 透明 PNG。">
+
+<!-- PWA / 主題色 / iOS 專用設定 -->
+<meta name="theme-color" content="#0f1117" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f5f9" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AI 去背">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+
+<style>
+/* =====================================================================
+ * 設計變數：預設跟隨系統深／淺色，亦可由右上角按鈕手動切換（寫入 localStorage）
+ * ===================================================================== */
+:root {
+  --bg: #f4f5f9;
+  --bg-grad-1: rgba(108, 92, 231, .16);
+  --bg-grad-2: rgba(34, 211, 238, .12);
+  --surface: rgba(255, 255, 255, .72);
+  --surface-solid: #ffffff;
+  --surface-2: rgba(20, 24, 40, .05);
+  --text: #12141a;
+  --muted: #5d6479;
+  --line: rgba(20, 24, 40, .12);
+  --accent: #6c5ce7;
+  --accent-2: #8b7bff;
+  --accent-ink: #ffffff;
+  --danger: #e5484d;
+  --ok: #17a34a;
+  --stage: #e9ebf1;
+  --shadow: 0 10px 30px rgba(30, 30, 60, .14);
+  --chk-a: #ffffff;
+  --chk-b: #d5d8df;
+  --radius: 16px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1117; --bg-grad-1: rgba(108, 92, 231, .28); --bg-grad-2: rgba(34, 211, 238, .12);
+    --surface: rgba(30, 33, 44, .66); --surface-solid: #1a1d27; --surface-2: rgba(255, 255, 255, .06);
+    --text: #eef0f6; --muted: #98a0b5; --line: rgba(255, 255, 255, .11);
+    --accent: #8b7bff; --accent-2: #a99cff; --accent-ink: #10111a;
+    --stage: #14161e; --shadow: 0 12px 36px rgba(0, 0, 0, .5);
+    --chk-a: #3b3f4b; --chk-b: #2b2e38;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1117; --bg-grad-1: rgba(108, 92, 231, .28); --bg-grad-2: rgba(34, 211, 238, .12);
+  --surface: rgba(30, 33, 44, .66); --surface-solid: #1a1d27; --surface-2: rgba(255, 255, 255, .06);
+  --text: #eef0f6; --muted: #98a0b5; --line: rgba(255, 255, 255, .11);
+  --accent: #8b7bff; --accent-2: #a99cff; --accent-ink: #10111a;
+  --stage: #14161e; --shadow: 0 12px 36px rgba(0, 0, 0, .5);
+  --chk-a: #3b3f4b; --chk-b: #2b2e38;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  color: var(--text);
+  background:
+    radial-gradient(900px 500px at 8% -10%, var(--bg-grad-1), transparent 60%),
+    radial-gradient(800px 480px at 100% 0%, var(--bg-grad-2), transparent 60%),
+    var(--bg);
+  display: flex; flex-direction: column;
+  height: 100dvh; overflow: hidden;
+  padding: var(--safe-t) var(--safe-r) 0 var(--safe-l);
+  overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none;
+}
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; }
+
+/* ---------- 線條圖示（Lucide 風格，統一 1.8px 線寬）---------- */
+.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
+     stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.i.lg { width: 28px; height: 28px; }
+
+/* ---------- 毛玻璃 ---------- */
+.glass {
+  background: var(--surface);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+
+/* ---------- 按鈕 ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 40px; padding: 0 14px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--line);
+  cursor: pointer; transition: transform .12s ease, background .15s, border-color .15s, opacity .15s;
+  white-space: nowrap; touch-action: manipulation;
+}
+.btn:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.btn:active { transform: scale(.96); }
+.btn:disabled { opacity: .4; pointer-events: none; }
+.btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+.btn.icon { width: 40px; padding: 0; }
+.btn.sm { min-height: 34px; padding: 0 10px; border-radius: 10px; font-size: 13px; }
+.btn.on { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); color: var(--accent); }
+.btn:focus-visible, .seg button:focus-visible, .sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 頂部列 ---------- */
+.topbar {
+  display: flex; align-items: center; gap: 8px; margin: 10px 12px 0; padding: 8px 10px 8px 14px;
+  border-radius: var(--radius); flex: none;
+}
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .02em; }
+.brand .logo { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #1e1b4b, #5b3ad3); display: grid; place-items: center; color: #fff; }
+.brand .logo .i { width: 18px; height: 18px; }
+.brand small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; letter-spacing: 0; margin-top: -2px; }
+.spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); }
+.chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.chip.ok .dot { background: var(--ok); }
+.chip.warn .dot { background: #f5a524; }
+@media (max-width: 560px) { .chip .t { display: none; } .brand small { display: none; } }
+
+/* ---------- 主體 ---------- */
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px calc(10px + var(--safe-b)); }
+
+/* 起始頁（拖放區） */
+#landing { flex: 1; display: grid; place-items: center; min-height: 0; overflow: auto; }
+.drop {
+  width: min(720px, 100%); text-align: center; padding: 40px 24px; border-radius: 28px;
+  border: 2px dashed color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--surface); transition: border-color .2s, transform .2s, background .2s;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+}
+.drop.over, body.dragging .drop { border-color: var(--accent); transform: scale(1.015); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.drop .hero-ic { width: 76px; height: 76px; margin: 0 auto 14px; border-radius: 24px; display: grid; place-items: center;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 30%, transparent), color-mix(in srgb, #22d3ee 22%, transparent)); color: var(--accent);
+  animation: float 3.6s ease-in-out infinite; }
+.drop .hero-ic .i { width: 38px; height: 38px; }
+@keyframes float { 50% { transform: translateY(-6px); } }
+.drop h1 { font-size: clamp(22px, 4.6vw, 32px); margin: 4px 0 6px; line-height: 1.25; }
+.drop p { margin: 0 auto 18px; color: var(--muted); max-width: 46ch; }
+.drop .row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.drop .hint { margin-top: 18px; font-size: 12.5px; color: var(--muted); display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: center; }
+.drop .hint span { display: inline-flex; align-items: center; gap: 5px; }
+.drop .hint .i { width: 15px; height: 15px; }
+
+/* 工作區 */
+#workspace { flex: 1; min-height: 0; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+@media (min-width: 900px) { #workspace { grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: minmax(0, 1fr); } }
+
+.stage { position: relative; border-radius: var(--radius); background: var(--stage); overflow: hidden; border: 1px solid var(--line); min-height: 220px; touch-action: none; }
+.stage canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.stage.tool-brush canvas#view { cursor: none; }
+.stage.panning canvas#view { cursor: grabbing; }
+#cursor { position: absolute; left: 0; top: 0; border: 1.5px solid #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .55), inset 0 0 0 1.5px rgba(0, 0, 0, .35);
+  border-radius: 50%; pointer-events: none; display: none; transform: translate(-50%, -50%); }
+.float-bar { position: absolute; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; border-radius: 14px; z-index: 3; max-width: calc(100% - 16px); }
+.float-bar.top { top: 8px; }
+.float-bar.bot { bottom: 8px; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--line); }
+.seg button { border: 0; background: transparent; padding: 0 11px; min-height: 32px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); touch-action: manipulation; transition: background .15s, color .15s; }
+.seg button.on { background: var(--surface-solid); color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+.seg button .i { width: 17px; height: 17px; }
+.badge-msg { position: absolute; left: 10px; bottom: 10px; z-index: 2; font-size: 12px; padding: 5px 10px; border-radius: 99px; color: var(--muted); }
+
+/* 右側／下方面板 */
+.panel { border-radius: var(--radius); padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 14px; -webkit-overflow-scrolling: touch; }
+@media (max-width: 899px) { .panel { max-height: 40dvh; } }
+.group h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.group h3 .i { width: 15px; height: 15px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sw { width: 34px; height: 34px; border-radius: 10px; border: 2px solid var(--line); cursor: pointer; padding: 0; position: relative; overflow: hidden; touch-action: manipulation; }
+.sw.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.sw.chk { background: repeating-conic-gradient(var(--chk-b) 0% 25%, var(--chk-a) 0% 50%) 50% / 12px 12px; }
+.sw input[type=color] { position: absolute; inset: -6px; width: 150%; height: 150%; opacity: 0; cursor: pointer; }
+.sw.custom { background: conic-gradient(#f43f5e, #f59e0b, #22c55e, #06b6d4, #6366f1, #d946ef, #f43f5e); }
+.field { display: grid; grid-template-columns: 62px 1fr 38px; gap: 8px; align-items: center; font-size: 13px; margin: 8px 0; color: var(--muted); }
+.field output { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; margin: 0; }
+.row2 { display: flex; gap: 8px; flex-wrap: wrap; }
+.row2 > .btn { flex: 1; }
+.export { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.export .primary { grid-column: 1 / -1; min-height: 46px; font-size: 16px; }
+.note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+
+/* ---------- 忙碌遮罩（下載模型 / 推論進度）---------- */
+#busy { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(8, 10, 16, .55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+#busy .card { width: min(420px, 100%); border-radius: 22px; padding: 22px; text-align: center; }
+#busy .spin { width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#busy h2 { font-size: 17px; margin: 0 0 4px; }
+#busy .sub { color: var(--muted); font-size: 13px; min-height: 20px; }
+.bar { height: 10px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; margin: 14px 0 6px; }
+.bar > i { display: block; height: 100%; width: 0%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), #22d3ee); transition: width .25s ease; }
+.bar.indet > i { width: 40% !important; animation: indet 1.2s ease-in-out infinite; }
+@keyframes indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+#busy .pct { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ---------- Toast / 更新提示 ---------- */
+#toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + var(--safe-b)); z-index: 70; display: flex; flex-direction: column; gap: 8px; align-items: center; width: min(92vw, 460px); pointer-events: none; }
+.toast { pointer-events: auto; padding: 10px 14px; border-radius: 14px; font-size: 14px; display: flex; gap: 10px; align-items: center; animation: pop .25s ease; max-width: 100%; }
+.toast.err { border-color: color-mix(in srgb, var(--danger) 60%, var(--line)); }
+.toast.err .i { color: var(--danger); }
+.toast.ok .i { color: var(--ok); }
+@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+#update { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + var(--safe-b)); z-index: 80; padding: 10px 10px 10px 16px; border-radius: 99px; display: flex; align-items: center; gap: 12px; animation: pop .3s ease; width: max-content; max-width: 92vw; }
+
+/* ---------- 對話框 ---------- */
+dialog { border: 1px solid var(--line); border-radius: 22px; padding: 0; background: var(--surface-solid); color: var(--text); width: min(520px, 92vw); max-height: 86dvh; box-shadow: var(--shadow); }
+dialog::backdrop { background: rgba(8, 10, 16, .55); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.dlg-h { display: flex; align-items: center; gap: 10px; padding: 16px 16px 8px 20px; }
+.dlg-h h2 { margin: 0; font-size: 18px; flex: 1; }
+.dlg-b { padding: 4px 20px 20px; overflow: auto; max-height: calc(86dvh - 70px); -webkit-user-select: text; user-select: text; }
+.dlg-b ol { padding-left: 20px; margin: 6px 0 14px; }
+.dlg-b li { margin: 3px 0; }
+.dlg-b h4 { margin: 14px 0 4px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.dlg-b a { color: var(--accent); }
+select { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; width: 100%; }
+.set-row { margin: 12px 0; }
+.set-row label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+
+/* 全域拖曳遮罩 */
+#dropVeil { position: fixed; inset: 0; z-index: 40; display: none; place-items: center; pointer-events: none; background: color-mix(in srgb, var(--accent) 16%, transparent); font-size: 20px; font-weight: 700; color: var(--accent); }
+body.dragging #dropVeil { display: grid; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+
+<body>
+<!-- =====================================================================
+     SVG 圖示庫：全部為 Lucide 風格單色線條，統一 stroke-width 1.8 / round cap / round join
+     ===================================================================== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="10" r="3"/><path d="M6.5 19a5.5 5.5 0 0 1 11 0"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="14" height="14" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></symbol>
+    <symbol id="i-clipboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></symbol>
+    <symbol id="i-brush" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.06 11.9l8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></symbol>
+    <symbol id="i-zoom-in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></symbol>
+    <symbol id="i-zoom-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-columns" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-feather" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/><line x1="17.5" y1="15" x2="9" y2="15"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="i-wifi-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 13a10 10 0 0 1 5.24-2.76"/><line x1="12" y1="20" x2="12.01" y2="20"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+  </defs>
+</svg>
+
+<!-- 頂部列 -->
+<header class="topbar glass">
+  <div class="brand">
+    <div class="logo"><svg class="i"><use href="#i-logo"/></svg></div>
+    <div>AI 智慧去背<small>離線運算・圖片不上傳</small></div>
+  </div>
+  <div class="spacer"></div>
+  <span class="chip" id="chipNet" title="網路狀態"><span class="dot"></span><span class="t">線上</span></span>
+  <span class="chip" id="chipEngine" title="目前推論引擎" hidden><svg class="i" style="width:14px;height:14px"><use href="#i-zap"/></svg><span class="t" id="engineText">—</span></span>
+  <button class="btn icon" id="btnInstall" title="安裝 APP" aria-label="安裝 APP"><svg class="i"><use href="#i-phone"/></svg></button>
+  <button class="btn icon" id="btnSettings" title="設定" aria-label="設定"><svg class="i"><use href="#i-settings"/></svg></button>
+  <button class="btn icon" id="btnTheme" title="切換深／淺色" aria-label="切換深淺色"><svg class="i" id="themeIcon"><use href="#i-moon"/></svg></button>
+</header>
+
+<main>
+  <!-- ============ 起始頁：匯入圖片 ============ -->
+  <section id="landing">
+    <div class="drop" id="drop">
+      <div class="hero-ic"><svg class="i"><use href="#i-sparkles"/></svg></div>
+      <h1>一鍵 AI 去背，輸出透明 PNG</h1>
+      <p>拖曳圖片到這裡、點擊選擇，或直接貼上（Ctrl / ⌘ + V）。全程在你的裝置上運算，圖片不會傳到任何伺服器。</p>
+      <div class="row">
+        <button class="btn primary" id="btnPick"><svg class="i"><use href="#i-image"/></svg>選擇圖片</button>
+        <button class="btn" id="btnPaste"><svg class="i"><use href="#i-clipboard"/></svg>從剪貼簿貼上</button>
+      </div>
+      <div class="hint">
+        <span><svg class="i"><use href="#i-check"/></svg>JPG・PNG・WebP</span>
+        <span><svg class="i"><use href="#i-lock"/></svg>本機運算，保護隱私</span>
+        <span><svg class="i"><use href="#i-wifi-off"/></svg>首次下載模型後可離線</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 工作區 ============ -->
+  <section id="workspace" hidden>
+    <div class="stage tool-pan" id="stage">
+      <canvas id="view" aria-label="預覽畫布"></canvas>
+      <div id="cursor"></div>
+
+      <!-- 檢視模式 -->
+      <div class="float-bar top glass">
+        <div class="seg" id="segMode" role="tablist" aria-label="檢視模式">
+          <button data-mode="result" class="on"><svg class="i"><use href="#i-sparkles"/></svg><span>去背</span></button>
+          <button data-mode="split"><svg class="i"><use href="#i-columns"/></svg><span>對比</span></button>
+          <button data-mode="original"><svg class="i"><use href="#i-image"/></svg><span>原圖</span></button>
+        </div>
+        <button class="btn sm" id="btnHold" title="按住檢視原圖"><svg class="i"><use href="#i-eye"/></svg><span>按住看原圖</span></button>
+      </div>
+
+      <!-- 縮放 -->
+      <div class="float-bar bot glass">
+        <button class="btn icon sm" id="zOut" title="縮小" aria-label="縮小"><svg class="i"><use href="#i-zoom-out"/></svg></button>
+        <button class="btn sm" id="zLabel" title="切換 100% / 符合視窗" style="min-width:64px">100%</button>
+        <button class="btn icon sm" id="zIn" title="放大" aria-label="放大"><svg class="i"><use href="#i-zoom-in"/></svg></button>
+        <button class="btn icon sm" id="zFit" title="符合視窗" aria-label="符合視窗"><svg class="i"><use href="#i-fit"/></svg></button>
+      </div>
+      <div class="badge-msg glass" id="sizeInfo"></div>
+    </div>
+
+    <aside class="panel glass">
+      <div class="group">
+        <h3><svg class="i"><use href="#i-layers"/></svg>預覽背景（匯出仍為透明）</h3>
+        <div class="swatches" id="swatches">
+          <button class="sw chk on" data-bg="checker" title="透明棋盤格" aria-label="透明棋盤格"></button>
+          <button class="sw" data-bg="#ffffff" style="background:#fff" title="純白" aria-label="純白"></button>
+          <button class="sw" data-bg="#000000" style="background:#000" title="純黑" aria-label="純黑"></button>
+          <button class="sw" data-bg="#00ff00" style="background:#00ff00" title="綠幕（測試溢色）" aria-label="綠幕"></button>
+          <button class="sw custom" data-bg="custom" title="自訂顏色" aria-label="自訂顏色"><input type="color" id="bgColor" value="#ff7a00" aria-label="選擇自訂背景色"></button>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3><svg class="i"><use href="#i-brush"/></svg>細節微調</h3>
+        <div class="seg" id="segTool" style="display:flex">
+          <button data-tool="pan" class="on" style="flex:1;justify-content:center"><svg class="i"><use href="#i-move"/></svg>移動</button>
+          <button data-tool="erase" style="flex:1;justify-content:center"><svg class="i"><use href="#i-eraser"/></svg>擦除</button>
+          <button data-tool="restore" style="flex:1;justify-content:center"><svg class="i"><use href="#i-brush"/></svg>還原</button>
+        </div>
+        <div class="field"><span>筆刷</span><input type="range" id="brushSize" min="4" max="160" value="40"><output id="brushSizeOut">40</output></div>
+        <div class="field"><span>柔邊</span><input type="range" id="brushSoft" min="0" max="100" value="40"><output id="brushSoftOut">40</output></div>
+        <div class="field"><span>邊緣羽化</span><input type="range" id="feather" min="0" max="100" value="0"><output id="featherOut">0</output></div>
+        <div class="row2">
+          <button class="btn sm" id="btnUndo" disabled><svg class="i"><use href="#i-undo"/></svg>復原</button>
+          <button class="btn sm" id="btnRedo" disabled><svg class="i"><use href="#i-redo"/></svg>重做</button>
+          <button class="btn sm" id="btnReset"><svg class="i"><use href="#i-refresh"/></svg>重設微調</button>
+        </div>
+        <p class="note">雙指縮放・拖曳平移檢視髮絲細節；選「擦除／還原」後單指塗抹，雙指仍可縮放平移。</p>
+      </div>
+
+      <div class="group">
+        <h3><svg class="i"><use href="#i-download"/></svg>匯出</h3>
+        <div class="export">
+          <button class="btn primary" id="btnDownload"><svg class="i"><use href="#i-download"/></svg>下載透明 PNG</button>
+          <button class="btn" id="btnCopy"><svg class="i"><use href="#i-copy"/></svg>複製圖片</button>
+          <button class="btn" id="btnShare" hidden><svg class="i"><use href="#i-share"/></svg>分享／存到相簿</button>
+          <button class="btn" id="btnNew"><svg class="i"><use href="#i-plus"/></svg>換一張圖</button>
+          <button class="btn" id="btnRerun" title="重新執行 AI 去背"><svg class="i"><use href="#i-refresh"/></svg>重新去背</button>
+        </div>
+        <p class="note">匯出維持原始解析度，為標準 32-bit RGBA PNG。</p>
+      </div>
+    </aside>
+  </section>
+</main>
+
+<!-- 忙碌遮罩 -->
+<div id="busy" hidden role="alertdialog" aria-live="polite" aria-labelledby="busyTitle">
+  <div class="card glass">
+    <div class="spin"></div>
+    <h2 id="busyTitle">處理中…</h2>
+    <div class="sub" id="busySub"></div>
+    <div class="bar" id="busyBar"><i id="busyFill"></i></div>
+    <div class="pct" id="busyPct"></div>
+  </div>
+</div>
+
+<div id="dropVeil">放開以匯入圖片</div>
+<div id="toasts" aria-live="polite"></div>
+<input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
+
+<!-- 安裝說明視窗 -->
+<dialog id="installDlg">
+  <div class="dlg-h"><h2>安裝 APP</h2><button class="btn icon sm" data-close aria-label="關閉"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b">
+    <p style="color:var(--muted);margin-top:0">安裝後可從主畫面／桌面直接開啟，首次下載 AI 模型後即可完全離線使用。</p>
+    <button class="btn primary" id="btnDoInstall" hidden style="width:100%;margin-bottom:8px"><svg class="i"><use href="#i-download"/></svg>立即安裝</button>
+    <h4>iPhone / iPad（Safari）</h4>
+    <ol><li>點下方工具列的「分享」圖示</li><li>選擇「加入主畫面」</li><li>按右上角「加入」</li></ol>
+    <h4>Android（Chrome）</h4>
+    <ol><li>點右上角「⋮」選單</li><li>選擇「安裝應用程式」或「加到主畫面」</li><li>確認「安裝」</li></ol>
+    <h4>電腦（Chrome / Edge）</h4>
+    <ol><li>點網址列右側的「安裝」圖示</li><li>按「安裝」即可</li></ol>
+    <p><a href="install.html">開啟完整安裝教學與 QR Code →</a></p>
+  </div>
+</dialog>
+
+<!-- 設定視窗 -->
+<dialog id="setDlg">
+  <div class="dlg-h"><h2>設定</h2><button class="btn icon sm" data-close aria-label="關閉"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b">
+    <div class="set-row"><label for="setEngine">推論引擎</label>
+      <select id="setEngine"><option value="auto">自動（優先 WebGPU，失敗降級 WASM）</option><option value="gpu">強制 WebGPU</option><option value="cpu">強制 WASM（CPU）</option></select></div>
+    <div class="set-row"><label for="setModel">模型精度</label>
+      <select id="setModel"><option value="auto">自動（WebGPU 用高精度，WASM 用輕量）</option><option value="isnet_quint8">輕量（約 44 MB，速度快）</option><option value="isnet_fp16">高精度（約 88 MB，髮絲更細）</option></select></div>
+    <div class="set-row"><button class="btn" id="btnPreload" style="width:100%"><svg class="i"><use href="#i-download"/></svg>預先下載 AI 模型（供離線使用）</button></div>
+    <div class="set-row"><button class="btn" id="btnClearModel" style="width:100%"><svg class="i"><use href="#i-trash"/></svg>清除已快取的 AI 模型</button></div>
+    <p class="note" id="verText">版本：—</p>
+  </div>
+</dialog>
+
+<script>
+/* =====================================================================
+ * AI 智慧去背 — 主程式
+ * 重點：
+ *   1. 引擎：以 ESM 動態載入 @imgly/background-removal（ONNX Runtime Web，
+ *      WebGPU 加速，失敗自動降級至 WASM）。嚴禁色差摳圖，一律走 AI 分割。
+ *   2. 資料流：原圖(orig) + 遮罩(mask，僅 alpha 通道) → 合成(final)。
+ *      擦除／還原筆刷只改 mask；羽化只在輸出時對 mask 做模糊；原圖永不被破壞。
+ *   3. 畫布：自製縮放／平移（滾輪、雙指、拖曳），棋盤格以螢幕座標繪製。
+ *   4. PWA：註冊 sw.js，偵測新版時顯示「有新版本可用．立即更新」。
+ * ===================================================================== */
+(() => {
+'use strict';
+
+/* ---------------------------------------------------------------------
+ * 常數與設定
+ * ------------------------------------------------------------------- */
+// 引擎 ESM 位址（jsDelivr）。模型與 WASM 預設由 staticimgly.com 依套件版本提供。
+const ENGINE_URL = 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.7.0/dist/index.mjs';
+const MODEL_CACHE = 'ai-bg-remover-model-v1';   // 與 sw.js 的 MODEL_CACHE 必須一致
+const MAX_FILE_BYTES = 25 * 1024 * 1024;        // 檔案上限 25MB
+const MAX_PIXELS = 16 * 1024 * 1024;            // 畫布像素上限（iOS Safari 約 16.7MP），超過會等比縮小
+const MAX_SIDE = 8192;                          // 單邊上限
+const INFER_MAX_EDGE = 2048;                    // 送進 AI 的最長邊（模型內部本就縮到 1024，省時省記憶體）
+const MIN_SCALE_FACTOR = 0.25, MAX_SCALE = 48;  // 縮放範圍（相對符合視窗）
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+/* ---------------------------------------------------------------------
+ * 狀態
+ * ------------------------------------------------------------------- */
+const S = {
+  name: 'image', w: 0, h: 0,
+  orig: null,            // 原圖 canvas（完整解析度）
+  mask: null,            // 遮罩 canvas（白色 + alpha = 保留程度）
+  final: null,           // 合成 canvas（原圖套用遮罩後的透明圖）
+  aiBlob: null,          // AI 輸出的 PNG（用於「重設微調」）
+  hasResult: false,
+  mode: 'result', tool: 'pan', bg: 'checker', customColor: '#ff7a00',
+  brush: { size: 40, soft: 0.4 }, feather: 0, split: 0.5,
+  view: { scale: 1, tx: 0, ty: 0, fit: 1 },
+  undo: [], redo: [], maxUndo: 8,
+  dirtyFinal: false, featherCache: { key: '', canvas: null }, maskVer: 0,
+  holdOriginal: false, busy: false, runId: 0,
+};
+let cw = 0, ch = 0, dpr = 1, rafId = 0;           // 畫布尺寸與動畫幀 id（需早於 applyTheme 宣告，避免暫時性死區錯誤）
+const settings = loadSettings();
+
+function loadSettings() {
+  try { return Object.assign({ engine: 'auto', model: 'auto' }, JSON.parse(localStorage.getItem('bgrm.settings') || '{}')); }
+  catch (_) { return { engine: 'auto', model: 'auto' }; }
+}
+function saveSettings() { try { localStorage.setItem('bgrm.settings', JSON.stringify(settings)); } catch (_) {} }
+
+/* ---------------------------------------------------------------------
+ * 小工具：Toast、忙碌遮罩、畫布建立
+ * ------------------------------------------------------------------- */
+function toast(msg, type = 'info', ms = 3200) {
+  const el = document.createElement('div');
+  el.className = 'toast glass ' + type;
+  const ic = type === 'err' ? 'i-alert' : type === 'ok' ? 'i-check' : 'i-sparkles';
+  el.innerHTML = `<svg class="i"><use href="#${ic}"/></svg><span></span>`;
+  el.lastChild.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 320); }, ms);
+}
+function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+const busy = {
+  show(title, sub = '') { S.busy = true; $('#busy').hidden = false; $('#busyTitle').textContent = title; this.set(sub, null); },
+  set(sub, ratio, pctText) {
+    $('#busySub').textContent = sub;
+    const bar = $('#busyBar'), fill = $('#busyFill');
+    if (ratio == null) { bar.classList.add('indet'); fill.style.width = ''; $('#busyPct').textContent = pctText || ''; }
+    else { bar.classList.remove('indet'); fill.style.width = Math.round(Math.max(0, Math.min(1, ratio)) * 100) + '%'; $('#busyPct').textContent = pctText || Math.round(ratio * 100) + '%'; }
+  },
+  hide() { S.busy = false; $('#busy').hidden = true; }
+};
+
+/* ---------------------------------------------------------------------
+ * 主題（深／淺）
+ * ------------------------------------------------------------------- */
+function applyTheme(t) {
+  if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
+  const dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  $('#themeIcon use').setAttribute('href', dark ? '#i-sun' : '#i-moon');
+  requestRender();
+}
+(function initTheme() {
+  let saved = null; try { saved = localStorage.getItem('bgrm.theme'); } catch (_) {}
+  applyTheme(saved);
+  $('#btnTheme').onclick = () => {
+    const dark = document.documentElement.getAttribute('data-theme') ? document.documentElement.getAttribute('data-theme') === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    const next = dark ? 'light' : 'dark';
+    try { localStorage.setItem('bgrm.theme', next); } catch (_) {}
+    applyTheme(next);
+  };
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { let s = null; try { s = localStorage.getItem('bgrm.theme'); } catch (_) {} if (!s) applyTheme(null); });
+})();
+
+/* ---------------------------------------------------------------------
+ * 圖片匯入：選檔 / 拖放 / 貼上
+ * ------------------------------------------------------------------- */
+const fileInput = $('#file');
+$('#btnPick').onclick = () => fileInput.click();
+fileInput.onchange = () => { const f = fileInput.files[0]; fileInput.value = ''; if (f) handleFile(f); };
+$('#drop').addEventListener('click', (e) => { if (!e.target.closest('button')) fileInput.click(); });
+
+// 全域拖放
+let dragDepth = 0;
+addEventListener('dragenter', (e) => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dragging'); } });
+addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dragging'); });
+addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('drop', (e) => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  const files = [...(e.dataTransfer?.files || [])];
+  if (!files.length) { toast('沒有偵測到檔案，請拖曳圖片檔案', 'err'); return; }
+  if (files.length > 1) toast('一次僅處理一張，已使用第一張圖片');
+  handleFile(files[0]);
+});
+function hasFiles(e) { return e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'); }
+
+// Ctrl/Cmd+V 貼上
+addEventListener('paste', (e) => {
+  const items = [...(e.clipboardData?.items || [])];
+  const it = items.find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+  if (it) { e.preventDefault(); const f = it.getAsFile(); if (f) handleFile(new File([f], f.name && f.name !== 'image.png' ? f.name : '貼上的圖片.png', { type: f.type })); }
+  else if (items.length) toast('剪貼簿中沒有圖片', 'err');
+});
+// 按鈕貼上（需要剪貼簿讀取權限）
+$('#btnPaste').onclick = async () => {
+  try {
+    if (!navigator.clipboard?.read) throw new Error('unsupported');
+    const list = await navigator.clipboard.read();
+    for (const item of list) {
+      const type = item.types.find((t) => t.startsWith('image/'));
+      if (type) { const blob = await item.getType(type); return handleFile(new File([blob], '貼上的圖片.png', { type })); }
+    }
+    toast('剪貼簿中沒有圖片', 'err');
+  } catch (_) { toast('此瀏覽器無法直接讀取剪貼簿，請按 Ctrl / ⌘ + V 貼上', 'err', 4200); }
+};
+
+async function handleFile(file) {
+  try {
+    if (S.busy) return;
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      const heic = /heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name);
+      toast(heic ? '尚不支援 HEIC，請改用 JPG／PNG／WebP（iPhone 可在相簿「選項」選擇「最相容」）' : '不支援的檔案格式，僅接受 JPG、PNG、WebP', 'err', 4800);
+      return;
+    }
+    if (file.size > MAX_FILE_BYTES) { toast(`檔案過大（${(file.size / 1048576).toFixed(1)} MB），上限為 ${MAX_FILE_BYTES / 1048576} MB`, 'err', 4500); return; }
+    await loadImage(file);
+    await runSegmentation();
+  } catch (err) {
+    console.error(err); busy.hide();
+    toast('無法讀取這張圖片：' + (err.message || err), 'err', 4500);
+  }
+}
+
+// 解碼圖片（套用 EXIF 方向），必要時等比縮小以避免畫布超限
+async function loadImage(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (_) {
+    bmp = await new Promise((res, rej) => { const url = URL.createObjectURL(file); const im = new Image(); im.onload = () => { URL.revokeObjectURL(url); res(im); }; im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('圖片已損毀或格式錯誤')); }; im.src = url; });
+  }
+  let w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight;
+  if (!w || !h) throw new Error('圖片尺寸無效');
+  let k = Math.min(1, MAX_SIDE / Math.max(w, h), Math.sqrt(MAX_PIXELS / (w * h)));
+  if (k < 1) { toast(`圖片超過裝置畫布上限，已等比縮小至 ${Math.round(w * k)}×${Math.round(h * k)}`, 'info', 4500); w = Math.round(w * k); h = Math.round(h * k); }
+  S.orig = makeCanvas(w, h);
+  const ctx = S.orig.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bmp, 0, 0, w, h);
+  bmp.close?.();
+  S.w = w; S.h = h;
+  S.name = (file.name || 'image').replace(/\.[^.]+$/, '') || 'image';
+  S.mask = null; S.final = null; S.aiBlob = null; S.hasResult = false;
+  S.undo = []; S.redo = []; S.featherCache = { key: '', canvas: null };
+  S.maxUndo = Math.max(2, Math.min(12, Math.floor(180e6 / (w * h * 4))));
+  S.mode = 'original'; setSegActive('#segMode', 'mode', 'original');
+  $('#landing').hidden = true; $('#workspace').hidden = false;
+  $('#sizeInfo').textContent = `${w} × ${h} px`;
+  updateUndoButtons();
+  await nextFrame();
+  resizeView(); fitView(); requestRender();
+}
+
+/* ---------------------------------------------------------------------
+ * AI 去背
+ * ------------------------------------------------------------------- */
+let enginePromise = null;
+function loadEngine() {
+  if (!enginePromise) enginePromise = import(ENGINE_URL).catch((e) => { enginePromise = null; throw e; });
+  return enginePromise;
+}
+
+// 依設定決定 device / model 組合
+function engineConfigs() {
+  const hasGPU = !!navigator.gpu;
+  const pick = (dev) => {
+    const model = settings.model !== 'auto' ? settings.model : (dev === 'gpu' ? 'isnet_fp16' : 'isnet_quint8');
+    return { device: dev, model };
+  };
+  if (settings.engine === 'gpu') return [pick('gpu'), pick('cpu')];
+  if (settings.engine === 'cpu') return [pick('cpu')];
+  return hasGPU ? [pick('gpu'), pick('cpu')] : [pick('cpu')];
+}
+
+// 進度回呼：把 imgly 的 (key, current, total) 轉成人話與進度條
+function makeProgress() {
+  const fetches = new Map();
+  return (key, cur, total) => {
+    if (key.startsWith('fetch')) {
+      fetches.set(key, { cur, total });
+      let c = 0, t = 0; fetches.forEach((v) => { c += v.cur; t += v.total; });
+      const ratio = t ? c / t : 0;
+      busy.set(`正在下載 AI 視覺模型…（首次約需下載一次，之後可離線）`, ratio, `${(c / 1048576).toFixed(1)} / ${(t / 1048576).toFixed(1)} MB　${Math.round(ratio * 100)}%`);
+    } else if (key.includes('decode')) busy.set('正在解析圖片…', null, '');
+    else if (key.includes('inference')) busy.set('正在精準分離主體…', null, 'AI 運算中，請稍候');
+    else if (key.includes('mask')) busy.set('正在合成透明通道…', null, '');
+    else if (key.includes('encode')) busy.set('正在輸出結果…', null, '');
+  };
+}
+
+// 產生送進 AI 的縮小版（JPEG，白底）
+async function makeInferenceBlob() {
+  const k = Math.min(1, INFER_MAX_EDGE / Math.max(S.w, S.h));
+  const w = Math.max(1, Math.round(S.w * k)), h = Math.max(1, Math.round(S.h * k));
+  const c = makeCanvas(w, h), ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(S.orig, 0, 0, w, h);
+  return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('無法建立推論輸入'))), 'image/jpeg', 0.95));
+}
+
+async function runSegmentation() {
+  const myRun = ++S.runId;
+  busy.show('AI 去背中', '正在準備 AI 引擎…');
+  try {
+    const input = await makeInferenceBlob();
+    let engine;
+    try { engine = await loadEngine(); }
+    catch (e) { throw new Error(navigator.onLine ? '無法載入 AI 引擎（網路不穩或被攔截），請稍後重試' : '目前離線，且尚未下載過 AI 引擎／模型。請先連線使用一次。'); }
+    const removeBackground = engine.removeBackground || engine.default;
+    let outBlob = null, lastErr = null, used = null;
+    for (const cfg of engineConfigs()) {
+      try {
+        busy.set(cfg.device === 'gpu' ? '正在啟動 WebGPU 加速…' : '正在啟動 WASM 引擎…', null, '');
+        outBlob = await removeBackground(input, { ...cfg, output: { format: 'image/png' }, progress: makeProgress() });
+        used = cfg; break;
+      } catch (e) {
+        console.warn('[AI] 引擎失敗，嘗試降級：', cfg, e); lastErr = e;
+        if (cfg.device === 'gpu') toast('WebGPU 無法使用，已自動降級為 WASM', 'info', 3500);
+      }
+    }
+    if (!outBlob) throw lastErr || new Error('AI 推論失敗');
+    if (myRun !== S.runId) return;
+    showEngine(used);
+    await applyAiResult(outBlob);
+    try { localStorage.setItem('bgrm.modelReady', '1'); } catch (_) {}
+    refreshNetChip();
+    S.mode = 'result'; setSegActive('#segMode', 'mode', 'result');
+    busy.hide(); requestRender();
+    toast('去背完成，可微調後下載', 'ok');
+    navigator.storage?.persist?.().catch(() => {});   // 請求持久儲存，降低模型快取被系統清除的機率
+  } catch (err) {
+    console.error(err); busy.hide();
+    S.mode = 'original'; setSegActive('#segMode', 'mode', 'original'); requestRender();
+    toast('去背失敗：' + (err.message || err), 'err', 6000);
+  }
+}
+
+// 將 AI 輸出 PNG 轉成遮罩（只取 alpha）
+async function applyAiResult(blob) {
+  S.aiBlob = blob;
+  await setMaskFromBlob(blob);
+  S.hasResult = true; S.undo = []; S.redo = []; updateUndoButtons();
+  S.maskVer++; S.dirtyFinal = true;
+}
+async function setMaskFromBlob(blob) {
+  const bmp = await createImageBitmap(blob);
+  const m = makeCanvas(S.w, S.h), ctx = m.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bmp, 0, 0, S.w, S.h);
+  bmp.close?.();
+  ctx.globalCompositeOperation = 'source-in';           // 保留 alpha、把顏色全部換成白色
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, S.w, S.h);
+  S.mask = m;
+  if (!S.final) S.final = makeCanvas(S.w, S.h);
+}
+
+function showEngine(cfg) {
+  $('#chipEngine').hidden = false;
+  $('#engineText').textContent = cfg.device === 'gpu' ? 'WebGPU' : 'WASM';
+}
+
+// 預先下載模型（供離線）：以 1 張極小的圖片跑一次，或使用 preload()
+async function preloadModel() {
+  if (S.busy) return;
+  busy.show('預先下載 AI 模型', '正在準備…');
+  try {
+    const engine = await loadEngine();
+    let ok = false, lastErr = null;
+    for (const cfg of engineConfigs()) {
+      try {
+        const prog = makeProgress();
+        if (typeof engine.preload === 'function') await engine.preload({ ...cfg, progress: prog });
+        else { const c = makeCanvas(64, 64); const b = await new Promise((r) => c.toBlob(r, 'image/png')); await (engine.removeBackground || engine.default)(b, { ...cfg, progress: prog }); }
+        showEngine(cfg); ok = true; break;
+      } catch (e) { lastErr = e; console.warn('[preload]', e); }
+    }
+    if (!ok) throw lastErr || new Error('下載失敗');
+    try { localStorage.setItem('bgrm.modelReady', '1'); } catch (_) {}
+    busy.hide(); refreshNetChip(); toast('模型已下載完成，現在可離線使用', 'ok', 4000);
+  } catch (e) { busy.hide(); toast('下載模型失敗：' + (navigator.onLine ? e.message : '目前離線'), 'err', 5000); }
+}
+
+/* ---------------------------------------------------------------------
+ * 合成（原圖 × 遮罩）與羽化
+ * ------------------------------------------------------------------- */
+// 對遮罩 alpha 做 3 次盒狀模糊（近似高斯），邊緣採「延伸」處理，避免貼邊主體被誤淡化
+function blurMask(src, radius) {
+  const w = src.width, h = src.height, ctx = src.getContext('2d');
+  const id = ctx.getImageData(0, 0, w, h), d = id.data;
+  let a = new Uint8ClampedArray(w * h);
+  for (let i = 0, j = 3; i < a.length; i++, j += 4) a[i] = d[j];
+  let b = new Uint8ClampedArray(w * h);
+  const r = Math.max(1, Math.round(radius / 1.7));   // 3 次盒濾 ≈ σ = r·√(3/…)，此係數讓 radius ≈ 視覺羽化半徑
+  const win = 2 * r + 1;
+  const pass = (s, t, W, H, horiz) => {
+    const outer = horiz ? H : W, inner = horiz ? W : H, stepI = horiz ? 1 : W, stepO = horiz ? W : 1;
+    for (let o = 0; o < outer; o++) {
+      const base = o * stepO;
+      let sum = s[base] * (r + 1);
+      for (let k = 1; k <= r; k++) sum += s[base + Math.min(k, inner - 1) * stepI];
+      for (let i = 0; i < inner; i++) {
+        t[base + i * stepI] = (sum / win + 0.5) | 0;
+        const add = Math.min(i + r + 1, inner - 1), rem = Math.max(i - r, 0);
+        sum += s[base + add * stepI] - s[base + rem * stepI];
+      }
+    }
+  };
+  for (let n = 0; n < 3; n++) { pass(a, b, w, h, true); pass(b, a, w, h, false); }
+  const out = makeCanvas(w, h), octx = out.getContext('2d'), od = octx.createImageData(w, h), p = od.data;
+  for (let i = 0, j = 0; i < a.length; i++, j += 4) { p[j] = 255; p[j + 1] = 255; p[j + 2] = 255; p[j + 3] = a[i]; }
+  octx.putImageData(od, 0, 0);
+  return out;
+}
+function featherRadiusPx() { return (S.feather / 100) * Math.max(S.w, S.h) * 0.012; }
+
+// 取得用於輸出的遮罩（含羽化快取）
+function outputMask(allowBlur = true) {
+  const r = featherRadiusPx();
+  if (!allowBlur || r < 0.5) return S.mask;
+  const key = `${S.maskVer}|${r.toFixed(2)}`;
+  if (S.featherCache.key !== key) S.featherCache = { key, canvas: blurMask(S.mask, r) };
+  return S.featherCache.canvas;
+}
+function buildFinal(allowBlur = true) {
+  if (!S.mask) return;
+  if (!S.final) S.final = makeCanvas(S.w, S.h);
+  const ctx = S.final.getContext('2d');
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.clearRect(0, 0, S.w, S.h);
+  ctx.drawImage(S.orig, 0, 0);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(outputMask(allowBlur), 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  S.dirtyFinal = false;
+}
+
+/* ---------------------------------------------------------------------
+ * 畫布檢視：縮放 / 平移 / 繪製
+ * ------------------------------------------------------------------- */
+const stage = $('#stage'), view = $('#view'), vctx = view.getContext('2d');
+let checkerPat = null, checkerKey = '';
+
+function resizeView() {
+  const r = stage.getBoundingClientRect();
+  dpr = Math.min(window.devicePixelRatio || 1, 3);
+  cw = Math.max(1, Math.floor(r.width)); ch = Math.max(1, Math.floor(r.height));
+  view.width = Math.round(cw * dpr); view.height = Math.round(ch * dpr);
+  checkerKey = '';
+}
+new ResizeObserver(() => { if ($('#workspace').hidden) return; const keepFit = Math.abs(S.view.scale - S.view.fit) < 1e-6; resizeView(); computeFit(); if (keepFit) fitView(); else clampView(); requestRender(); }).observe(stage);
+
+function computeFit() {
+  if (!S.w) return;
+  const pad = 16, topPad = 56, botPad = 56;
+  S.view.fit = Math.min((cw - pad * 2) / S.w, (ch - topPad - botPad) / S.h);
+  if (!isFinite(S.view.fit) || S.view.fit <= 0) S.view.fit = Math.min(cw / S.w, ch / S.h) || 1;
+}
+function fitView() {
+  computeFit();
+  const s = S.view.fit;
+  S.view.scale = s; S.view.tx = (cw - S.w * s) / 2; S.view.ty = (ch - S.h * s) / 2;
+  updateZoomLabel();
+}
+function setScaleAt(newScale, sx, sy) {
+  const v = S.view;
+  newScale = Math.max(v.fit * MIN_SCALE_FACTOR, Math.min(MAX_SCALE, newScale));
+  const ix = (sx - v.tx) / v.scale, iy = (sy - v.ty) / v.scale;
+  v.scale = newScale; v.tx = sx - ix * newScale; v.ty = sy - iy * newScale;
+  clampView(); updateZoomLabel(); requestRender();
+}
+// 限制平移：至少保留一部分圖片在視窗內
+function clampView() {
+  const v = S.view, iw = S.w * v.scale, ih = S.h * v.scale, m = 60;
+  v.tx = Math.min(cw - m, Math.max(m - iw, v.tx));
+  v.ty = Math.min(ch - m, Math.max(m - ih, v.ty));
+}
+function updateZoomLabel() { $('#zLabel').textContent = Math.round(S.view.scale * 100) + '%'; }
+const toImg = (sx, sy) => [(sx - S.view.tx) / S.view.scale, (sy - S.view.ty) / S.view.scale];
+
+function checkerPattern() {
+  const dark = getComputedStyle(document.documentElement).getPropertyValue('--chk-a').trim();
+  const key = dark + dpr; if (checkerPat && checkerKey === key) return checkerPat;
+  const size = 12, c = makeCanvas(size * 2 * dpr, size * 2 * dpr), x = c.getContext('2d');
+  x.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--chk-a').trim() || '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--chk-b').trim() || '#ccc';
+  x.fillRect(size * dpr, 0, size * dpr, size * dpr); x.fillRect(0, size * dpr, size * dpr, size * dpr);
+  checkerKey = key; checkerPat = vctx.createPattern(c, 'repeat');
+  checkerPat.setTransform?.(new DOMMatrix().scale(1 / dpr));
+  return checkerPat;
+}
+
+function requestRender() { if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; draw(); }); }
+
+function draw() {
+  if (!S.orig || $('#workspace').hidden) return;
+  if (S.hasResult && S.dirtyFinal) buildFinal(!painting);
+  const v = S.view, ctx = vctx;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cw, ch);
+
+  const effMode = !S.hasResult ? 'original' : (S.holdOriginal ? 'original' : S.mode);
+  // 背景（僅預覽；匯出永遠透明）
+  if (effMode !== 'original' || (S.orig && false)) {
+    if (S.bg === 'checker') { ctx.fillStyle = checkerPattern(); ctx.fillRect(0, 0, cw, ch); }
+    else { ctx.fillStyle = S.bg === 'custom' ? S.customColor : S.bg; ctx.fillRect(0, 0, cw, ch); }
+  }
+  ctx.save();
+  ctx.translate(v.tx, v.ty); ctx.scale(v.scale, v.scale);
+  ctx.imageSmoothingEnabled = v.scale < 3; ctx.imageSmoothingQuality = 'high';
+  if (effMode === 'original') {
+    ctx.drawImage(S.orig, 0, 0);
+  } else if (effMode === 'result') {
+    ctx.drawImage(S.final, 0, 0);
+  } else { // split：左原圖、右去背
+    ctx.drawImage(S.final, 0, 0);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, S.w * S.split, S.h); ctx.clip();
+    ctx.fillStyle = '#000'; // 原圖若含透明區，以灰白棋盤顯示在左側會干擾對比，故左側保持與右側相同背景
+    ctx.drawImage(S.orig, 0, 0); ctx.restore();
+  }
+  ctx.restore();
+
+  // 對比滑桿
+  if (effMode === 'split') {
+    const x = v.tx + S.w * S.split * v.scale;
+    ctx.save();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 6;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, ch); ctx.stroke();
+    ctx.shadowBlur = 8; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, ch / 2, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0; ctx.strokeStyle = '#333'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(x - 4, ch / 2 - 6); ctx.lineTo(x - 9, ch / 2); ctx.lineTo(x - 4, ch / 2 + 6);
+    ctx.moveTo(x + 4, ch / 2 - 6); ctx.lineTo(x + 9, ch / 2); ctx.lineTo(x + 4, ch / 2 + 6); ctx.stroke();
+    ctx.font = '600 12px sans-serif'; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 4;
+    ctx.textAlign = 'right'; ctx.fillText('原圖', x - 26, ch / 2 + 4); ctx.textAlign = 'left'; ctx.fillText('去背', x + 26, ch / 2 + 4);
+    ctx.restore();
+  }
+}
+
+/* ---------------------------------------------------------------------
+ * 指標互動：平移、雙指縮放、滾輪、筆刷、對比滑桿
+ * ------------------------------------------------------------------- */
+const pointers = new Map();
+let pinch = null, panning = null, painting = false, draggingSplit = false, lastPt = null;
+const cursorEl = $('#cursor');
+
+const localXY = (e) => { const r = view.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const isBrush = () => (S.tool === 'erase' || S.tool === 'restore') && S.hasResult;
+const effMode = () => (!S.hasResult ? 'original' : S.holdOriginal ? 'original' : S.mode);
+
+view.addEventListener('pointerdown', (e) => {
+  if (!S.orig) return;
+  view.setPointerCapture(e.pointerId);
+  const [x, y] = localXY(e);
+  pointers.set(e.pointerId, { x, y });
+  if (pointers.size === 2) {                       // 雙指：開始縮放（若正在塗抹則先結束筆畫）
+    endStroke(); panning = null; draggingSplit = false;
+    const [a, b] = [...pointers.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, s: S.view.scale, tx: S.view.tx, ty: S.view.ty };
+    cursorEl.style.display = 'none';
+    return;
+  }
+  if (pointers.size > 2) return;
+  if (effMode() === 'split') {                     // 對比滑桿拖曳
+    const sx = S.view.tx + S.w * S.split * S.view.scale;
+    if (Math.abs(x - sx) < 26) { draggingSplit = true; stage.classList.add('panning'); return; }
+  }
+  if (isBrush() && effMode() !== 'original') { beginStroke(x, y); return; }
+  panning = { x, y, tx: S.view.tx, ty: S.view.ty }; stage.classList.add('panning');
+});
+view.addEventListener('pointermove', (e) => {
+  const [x, y] = localXY(e);
+  if (isBrush() && (e.pointerType === 'mouse' || painting)) showCursor(x, y);
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x, y });
+  if (pinch && pointers.size >= 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+    const v = S.view, ns = Math.max(v.fit * MIN_SCALE_FACTOR, Math.min(MAX_SCALE, pinch.s * d / pinch.d));
+    const ix = (pinch.cx - pinch.tx) / pinch.s, iy = (pinch.cy - pinch.ty) / pinch.s;
+    v.scale = ns; v.tx = cx - ix * ns; v.ty = cy - iy * ns;
+    clampView(); updateZoomLabel(); requestRender(); return;
+  }
+  if (draggingSplit) { S.split = Math.max(0, Math.min(1, (x - S.view.tx) / (S.w * S.view.scale))); requestRender(); return; }
+  if (painting) { continueStroke(x, y); return; }
+  if (panning) { S.view.tx = panning.tx + (x - panning.x); S.view.ty = panning.ty + (y - panning.y); clampView(); requestRender(); }
+  else if (effMode() === 'split') {
+    const sx = S.view.tx + S.w * S.split * S.view.scale; view.style.cursor = Math.abs(x - sx) < 26 ? 'ew-resize' : '';
+  }
+});
+function pointerEnd(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  if (pointers.size === 0) {
+    endStroke(); panning = null; draggingSplit = false; stage.classList.remove('panning');
+    if (e.pointerType !== 'mouse') cursorEl.style.display = 'none';
+  } else if (pointers.size === 1 && !painting) {   // 雙指變單指：改為平移，避免畫面跳動
+    const [p] = [...pointers.values()]; panning = { x: p.x, y: p.y, tx: S.view.tx, ty: S.view.ty };
+  }
+}
+view.addEventListener('pointerup', pointerEnd);
+view.addEventListener('pointercancel', pointerEnd);
+view.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !painting) cursorEl.style.display = 'none'; });
+view.addEventListener('wheel', (e) => {
+  if (!S.orig) return; e.preventDefault();
+  const [x, y] = localXY(e);
+  const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016));
+  setScaleAt(S.view.scale * f, x, y);
+}, { passive: false });
+view.addEventListener('dblclick', (e) => {
+  if (isBrush()) return;
+  const [x, y] = localXY(e);
+  if (Math.abs(S.view.scale - S.view.fit) < 0.01) setScaleAt(Math.max(1, S.view.fit * 2), x, y); else { fitView(); requestRender(); }
+});
+view.addEventListener('contextmenu', (e) => e.preventDefault());
+
+function showCursor(x, y) {
+  const d = S.brush.size * S.view.scale / Math.max(S.view.scale, 0.0001) ; // 筆刷大小以「螢幕像素」為單位
+  cursorEl.style.display = 'block'; cursorEl.style.width = cursorEl.style.height = S.brush.size + 'px';
+  cursorEl.style.left = x + 'px'; cursorEl.style.top = y + 'px';
+}
+
+/* ---------- 筆刷 ---------- */
+function snapshotMask() {
+  const c = makeCanvas(S.w, S.h); c.getContext('2d').drawImage(S.mask, 0, 0); return c;
+}
+function beginStroke(x, y) {
+  S.undo.push(snapshotMask()); if (S.undo.length > S.maxUndo) S.undo.shift();
+  S.redo = []; updateUndoButtons();
+  painting = true; lastPt = null;
+  continueStroke(x, y);
+}
+function continueStroke(x, y) {
+  showCursor(x, y);
+  const [ix, iy] = toImg(x, y);
+  const r = (S.brush.size / 2) / S.view.scale;     // 影像座標系中的半徑
+  const ctx = S.mask.getContext('2d');
+  const erase = S.tool === 'erase';
+  ctx.globalCompositeOperation = erase ? 'destination-out' : 'source-over';
+  const dab = (px, py) => {
+    const inner = Math.max(0, 1 - S.brush.soft) * r;
+    const g = ctx.createRadialGradient(px, py, inner, px, py, r);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+  };
+  if (!lastPt) dab(ix, iy);
+  else {
+    const dx = ix - lastPt[0], dy = iy - lastPt[1], dist = Math.hypot(dx, dy), step = Math.max(0.75, r * 0.22);
+    for (let t = step; t <= dist; t += step) dab(lastPt[0] + dx * t / dist, lastPt[1] + dy * t / dist);
+    if (dist < step) dab(ix, iy);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  lastPt = [ix, iy]; S.dirtyFinal = true; requestRender();
+}
+function endStroke() {
+  if (!painting) return;
+  painting = false; lastPt = null;
+  S.maskVer++; S.dirtyFinal = true;   // 筆畫結束後重算羽化
+  requestRender();
+}
+
+/* ---------- 復原 / 重做 / 重設 ---------- */
+function replaceMask(c) { const ctx = S.mask.getContext('2d'); ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, S.w, S.h); ctx.drawImage(c, 0, 0); S.maskVer++; S.dirtyFinal = true; requestRender(); }
+function updateUndoButtons() { $('#btnUndo').disabled = !S.undo.length; $('#btnRedo').disabled = !S.redo.length; }
+$('#btnUndo').onclick = () => { if (!S.undo.length) return; S.redo.push(snapshotMask()); replaceMask(S.undo.pop()); updateUndoButtons(); };
+$('#btnRedo').onclick = () => { if (!S.redo.length) return; S.undo.push(snapshotMask()); replaceMask(S.redo.pop()); updateUndoButtons(); };
+$('#btnReset').onclick = async () => {
+  if (!S.aiBlob) return;
+  S.undo.push(snapshotMask()); if (S.undo.length > S.maxUndo) S.undo.shift(); S.redo = [];
+  await setMaskFromBlob(S.aiBlob); S.maskVer++; S.dirtyFinal = true; updateUndoButtons(); requestRender();
+  toast('已重設為 AI 原始結果');
+};
+$('#btnRerun').onclick = () => { if (S.orig && !S.busy) runSegmentation(); };
+addEventListener('keydown', (e) => {
+  if (e.target.closest?.('input,select,textarea')) return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); (e.shiftKey ? $('#btnRedo') : $('#btnUndo')).click(); }
+  else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); $('#btnRedo').click(); }
+  else if (!mod && S.orig) {
+    if (e.key === ' ' && !e.repeat) { S.holdOriginal = true; requestRender(); e.preventDefault(); }
+    else if (e.key === 'e') setTool('erase'); else if (e.key === 'r') setTool('restore'); else if (e.key === 'v') setTool('pan');
+  }
+});
+addEventListener('keyup', (e) => { if (e.key === ' ' && S.holdOriginal) { S.holdOriginal = false; requestRender(); } });
+
+/* ---------------------------------------------------------------------
+ * 面板 UI：模式、工具、背景、滑桿
+ * ------------------------------------------------------------------- */
+function setSegActive(sel, attr, val) { $$(sel + ' button').forEach((b) => b.classList.toggle('on', b.dataset[attr] === val)); }
+$$('#segMode button').forEach((b) => b.onclick = () => { if (!S.hasResult) return; S.mode = b.dataset.mode; setSegActive('#segMode', 'mode', S.mode); requestRender(); });
+function setTool(t) {
+  S.tool = t; setSegActive('#segTool', 'tool', t);
+  stage.classList.toggle('tool-brush', t !== 'pan');
+  if (t === 'pan') cursorEl.style.display = 'none';
+  if (t !== 'pan' && S.mode === 'original' && S.hasResult) { S.mode = 'result'; setSegActive('#segMode', 'mode', 'result'); requestRender(); }
+}
+$$('#segTool button').forEach((b) => b.onclick = () => setTool(b.dataset.tool));
+
+// 按住檢視原圖（滑鼠／觸控皆可）
+const hold = $('#btnHold');
+['pointerdown'].forEach((t) => hold.addEventListener(t, (e) => { e.preventDefault(); S.holdOriginal = true; hold.classList.add('on'); requestRender(); hold.setPointerCapture?.(e.pointerId); }));
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => hold.addEventListener(t, () => { S.holdOriginal = false; hold.classList.remove('on'); requestRender(); }));
+
+// 預覽背景
+$$('#swatches .sw').forEach((b) => b.addEventListener('click', (e) => {
+  const v = b.dataset.bg;
+  if (v === 'custom') S.bg = 'custom'; else S.bg = v;
+  $$('#swatches .sw').forEach((x) => x.classList.toggle('on', x === b));
+  requestRender();
+}));
+$('#bgColor').addEventListener('input', (e) => { S.customColor = e.target.value; S.bg = 'custom'; $$('#swatches .sw').forEach((x) => x.classList.toggle('on', x.dataset.bg === 'custom')); $('.sw.custom').style.background = S.customColor; requestRender(); });
+
+// 滑桿
+$('#brushSize').oninput = (e) => { S.brush.size = +e.target.value; $('#brushSizeOut').textContent = e.target.value; };
+$('#brushSoft').oninput = (e) => { S.brush.soft = +e.target.value / 100; $('#brushSoftOut').textContent = e.target.value; };
+let featherTimer = 0;
+$('#feather').oninput = (e) => {
+  $('#featherOut').textContent = e.target.value; S.feather = +e.target.value;
+  clearTimeout(featherTimer); featherTimer = setTimeout(() => { S.dirtyFinal = true; requestRender(); }, 120);   // 去抖：大圖模糊較耗時
+};
+
+// 縮放按鈕
+const centerZoom = (f) => setScaleAt(S.view.scale * f, cw / 2, ch / 2);
+$('#zIn').onclick = () => centerZoom(1.4); $('#zOut').onclick = () => centerZoom(1 / 1.4);
+$('#zFit').onclick = () => { fitView(); requestRender(); };
+$('#zLabel').onclick = () => { if (Math.abs(S.view.scale - 1) < 0.01) { fitView(); requestRender(); } else setScaleAt(1, cw / 2, ch / 2); };
+
+/* ---------------------------------------------------------------------
+ * 匯出：下載 / 複製 / 分享（保持原始解析度、標準 Alpha PNG）
+ * ------------------------------------------------------------------- */
+function finalBlob() {
+  if (!S.hasResult) return Promise.reject(new Error('尚未完成去背'));
+  buildFinal(true);
+  return new Promise((res, rej) => S.final.toBlob((b) => (b ? res(b) : rej(new Error('PNG 編碼失敗（圖片可能過大）'))), 'image/png'));
+}
+const outName = () => `${S.name}-去背.png`;
+
+$('#btnDownload').onclick = async () => {
+  try {
+    const blob = await finalBlob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = outName(); document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    toast('已開始下載透明 PNG', 'ok');
+  } catch (e) { toast('匯出失敗：' + e.message, 'err'); }
+};
+$('#btnCopy').onclick = async () => {
+  try {
+    if (!navigator.clipboard?.write || !window.ClipboardItem) throw new Error('此瀏覽器不支援複製圖片，請改用下載');
+    // 以 Promise 傳入 Blob，Safari 才不會因為「非同步」而拒絕寫入
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': finalBlob() })]);
+    toast('已複製去背圖片到剪貼簿', 'ok');
+  } catch (e) { toast('複製失敗：' + (e.message || '權限被拒絕'), 'err', 4500); }
+};
+// 行動裝置：分享表單可直接「儲存影像」到相簿
+const canShareFiles = (() => { try { return !!navigator.canShare && navigator.canShare({ files: [new File([''], 'a.png', { type: 'image/png' })] }); } catch (_) { return false; } })();
+if (canShareFiles && matchMedia('(pointer: coarse)').matches) $('#btnShare').hidden = false;
+$('#btnShare').onclick = async () => {
+  try { const blob = await finalBlob(); await navigator.share({ files: [new File([blob], outName(), { type: 'image/png' })], title: '去背圖片' }); }
+  catch (e) { if (e.name !== 'AbortError') toast('分享失敗：' + e.message, 'err'); }
+};
+$('#btnNew').onclick = () => {
+  if (S.busy) return;
+  S.runId++; S.orig = S.mask = S.final = S.aiBlob = null; S.hasResult = false; S.undo = []; S.redo = [];
+  $('#workspace').hidden = true; $('#landing').hidden = false; cursorEl.style.display = 'none';
+};
+
+/* ---------------------------------------------------------------------
+ * 網路狀態、安裝、設定、PWA 更新
+ * ------------------------------------------------------------------- */
+function refreshNetChip() {
+  const chip = $('#chipNet'), online = navigator.onLine;
+  let ready = false; try { ready = localStorage.getItem('bgrm.modelReady') === '1'; } catch (_) {}
+  chip.className = 'chip ' + (online ? (ready ? 'ok' : '') : (ready ? 'ok' : 'warn'));
+  $('.t', chip).textContent = online ? (ready ? '線上・離線就緒' : '線上・首次需下載模型') : (ready ? '離線・可使用' : '離線・模型未下載');
+  chip.title = ready ? 'AI 模型已快取，斷網也能去背' : '首次使用需連網下載 AI 模型';
+}
+addEventListener('online', refreshNetChip); addEventListener('offline', refreshNetChip); refreshNetChip();
+
+// 安裝提示
+let deferredPrompt = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; $('#btnDoInstall').hidden = false; });
+addEventListener('appinstalled', () => { deferredPrompt = null; $('#btnDoInstall').hidden = true; toast('已安裝成功', 'ok'); });
+$('#btnInstall').onclick = () => $('#installDlg').showModal();
+$('#btnDoInstall').onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); try { await deferredPrompt.userChoice; } catch (_) {} deferredPrompt = null; $('#btnDoInstall').hidden = true; };
+if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('#btnInstall').hidden = true;
+
+// 設定視窗
+$('#btnSettings').onclick = async () => {
+  $('#setEngine').value = settings.engine; $('#setModel').value = settings.model; $('#setDlg').showModal();
+  const v = await swVersion(); $('#verText').textContent = '版本：' + (v || '（尚未註冊 Service Worker）');
+};
+$('#setEngine').onchange = (e) => { settings.engine = e.target.value; saveSettings(); };
+$('#setModel').onchange = (e) => { settings.model = e.target.value; saveSettings(); };
+$('#btnPreload').onclick = () => { $('#setDlg').close(); preloadModel(); };
+$('#btnClearModel').onclick = async () => {
+  try { await caches.delete(MODEL_CACHE); localStorage.removeItem('bgrm.modelReady'); refreshNetChip(); toast('已清除模型快取', 'ok'); }
+  catch (e) { toast('清除失敗：' + e.message, 'err'); }
+};
+$$('dialog').forEach((d) => { d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); }); });
+
+function swVersion() {
+  return new Promise((res) => {
+    const c = navigator.serviceWorker?.controller; if (!c) return res(null);
+    const ch = new MessageChannel(); ch.port1.onmessage = (e) => res(e.data.version); c.postMessage({ type: 'GET_VERSION' }, [ch.port2]); setTimeout(() => res(null), 1500);
+  });
+}
+
+// Service Worker 註冊（僅 https: 或 localhost）與「有新版本可用」提示
+(function registerSW() {
+  const okEnv = location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (!('serviceWorker' in navigator) || !okEnv) return;
+  let userRequested = false;
+  addEventListener('load', async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('./sw.js');
+      if (reg.waiting && navigator.serviceWorker.controller) showUpdate(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const nw = reg.installing; if (!nw) return;
+        nw.addEventListener('statechange', () => { if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(nw); });
+      });
+      const check = () => reg.update().catch(() => {});
+      setInterval(check, 30 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    } catch (err) { console.warn('[SW] 註冊失敗', err); }
+  });
+  // 只有「使用者按下立即更新」才重新載入，避免首次安裝（clients.claim）時畫面無故重整
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (userRequested) location.reload(); });
+
+  function showUpdate(worker) {
+    if ($('#update')) return;
+    const el = document.createElement('div'); el.id = 'update'; el.className = 'glass';
+    el.innerHTML = `<svg class="i" style="color:var(--accent)"><use href="#i-sparkles"/></svg><span>有新版本可用．</span><button class="btn primary sm" id="doUpdate">立即更新</button><button class="btn icon sm" id="skipUpdate" aria-label="稍後"><svg class="i"><use href="#i-x"/></svg></button>`;
+    document.body.appendChild(el);
+    $('#doUpdate').onclick = () => { userRequested = true; worker.postMessage('SKIP_WAITING'); $('#doUpdate').disabled = true; $('#doUpdate').textContent = '更新中…'; };
+    $('#skipUpdate').onclick = () => el.remove();
+  }
+})();
+
+/* ---------------------------------------------------------------------
+ * 其他：全域錯誤攔截、捷徑參數
+ * ------------------------------------------------------------------- */
+addEventListener('unhandledrejection', (e) => { console.error(e.reason); });
+addEventListener('error', (e) => { console.error(e.error || e.message); });
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+if (new URLSearchParams(location.search).get('action') === 'open') setTimeout(() => fileInput.click(), 300);
+})();
+</script>
+</body>
+</html>
