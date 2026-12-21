@@ -13,7 +13,7 @@
  *       否則每次發版都會讓使用者重新下載數十 MB 的模型。
  * ===================================================================== */
 
-const VERSION = 'v1.0.0';                       // ← 每次更新務必遞增
+const VERSION = 'v1.0.1';                       // ← 每次更新務必遞增
 const APP_PREFIX = 'ai-bg-remover';
 const STATIC_CACHE = `${APP_PREFIX}-static-${VERSION}`;
 const MODEL_CACHE = `${APP_PREFIX}-model-v1`;   // 模型快取：獨立、跨版本保留（需與 index.html 內的名稱一致）

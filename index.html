@@ -5,6 +5,17 @@
 <!-- viewport-fit=cover：讓內容延伸到瀏覽器安全區（瀏海 / 圓角），搭配 env(safe-area-inset-*) 使用 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AI 智慧去背｜純前端離線・輸出透明 PNG</title>
+<!-- Import Map：@imgly/background-removal 的 ESM 內含「裸模組名稱」import("onnxruntime-web")，
+     瀏覽器無法自行解析，必須在此指定實際網址（版本須與 imgly 套件相依的 1.21.0 一致）。
+     WebGPU 版與 WASM 版為不同入口，分開對應。此區塊必須出現在任何模組載入之前。 -->
+<script type="importmap">
+{
+  "imports": {
+    "onnxruntime-web": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.min.mjs",
+    "onnxruntime-web/webgpu": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.webgpu.min.mjs"
+  }
+}
+</script>
 <meta name="description" content="純前端 AI 圖片自動去背，圖片不離開你的裝置；支援離線使用、安裝成 APP，輸出 32-bit Alpha 透明 PNG。">
 
 <!-- PWA / 主題色 / iOS 專用設定 -->
