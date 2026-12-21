@@ -175,6 +175,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 1
 .stage canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .stage.tool-brush canvas#view { cursor: none; }
 .stage.panning canvas#view { cursor: grabbing; }
+.stage.tool-lasso canvas#view { cursor: crosshair; }
+#segTool button { padding: 0 6px; gap: 4px; }
 #cursor { position: absolute; left: 0; top: 0; border: 1.5px solid #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .55), inset 0 0 0 1.5px rgba(0, 0, 0, .35);
   border-radius: 50%; pointer-events: none; display: none; transform: translate(-50%, -50%); }
 .float-bar { position: absolute; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; border-radius: 14px; z-index: 3; max-width: calc(100% - 16px); }
@@ -288,6 +290,8 @@ body.dragging #dropVeil { display: grid; }
     <symbol id="i-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
   </defs>
 </svg>
@@ -369,6 +373,7 @@ body.dragging #dropVeil { display: grid; }
           <button data-tool="pan" class="on" style="flex:1;justify-content:center"><svg class="i"><use href="#i-move"/></svg>移動</button>
           <button data-tool="erase" style="flex:1;justify-content:center"><svg class="i"><use href="#i-eraser"/></svg>擦除</button>
           <button data-tool="restore" style="flex:1;justify-content:center"><svg class="i"><use href="#i-brush"/></svg>還原</button>
+          <button data-tool="lasso" style="flex:1;justify-content:center" title="圈住被誤刪的部分，自動補回非背景色"><svg class="i"><use href="#i-shield"/></svg>保護區</button>
         </div>
         <div class="field"><span>筆刷</span><input type="range" id="brushSize" min="4" max="160" value="40"><output id="brushSizeOut">40</output></div>
         <div class="field"><span>柔邊</span><input type="range" id="brushSoft" min="0" max="100" value="40"><output id="brushSoftOut">40</output></div>
@@ -379,6 +384,17 @@ body.dragging #dropVeil { display: grid; }
           <button class="btn sm" id="btnReset"><svg class="i"><use href="#i-refresh"/></svg>重設微調</button>
         </div>
         <p class="note">雙指縮放・拖曳平移檢視髮絲細節；選「擦除／還原」後單指塗抹，雙指仍可縮放平移。</p>
+      </div>
+
+      <div class="group">
+        <h3><svg class="i"><use href="#i-wand"/></svg>智慧補回（救回被誤刪的部分）</h3>
+        <div class="field"><span>背景敏感</span><input type="range" id="smartTol" min="20" max="120" value="45"><output id="smartTolOut">45</output></div>
+        <div class="field"><span>補回範圍</span><input type="range" id="smartRange" min="4" max="250" value="40"><output id="smartRangeOut">40</output></div>
+        <div class="row2">
+          <button class="btn sm" id="btnGrow" title="從目前輪廓向外，補回顏色與背景不同的部分"><svg class="i"><use href="#i-wand"/></svg>邊緣補回</button>
+          <button class="btn sm" id="btnFill" title="補回被輪廓圍住、卻被誤刪的內部"><svg class="i"><use href="#i-layers"/></svg>填補破洞</button>
+        </div>
+        <p class="note"><b>邊緣補回</b>：沿輪廓向外找回與背景顏色不同的部分（如被吃掉的手臂）。<b>填補破洞</b>：補回被圍住的內部（如對話框白底）。<b>保護區</b>：選此工具後，圈住被誤刪的地方，只會補回「非背景色」的像素。補回過頭就按「復原」，或調高「背景敏感」。</p>
       </div>
 
       <div class="group">
@@ -485,6 +501,10 @@ const S = {
   undo: [], redo: [], maxUndo: 8,
   dirtyFinal: false, featherCache: { key: '', canvas: null }, maskVer: 0,
   holdOriginal: false, busy: false, runId: 0,
+  bgLut: null,           // 背景色距離查表（32×32×32），由 AI 判定為背景的像素統計而來
+  smart: null,           // 智慧補回的快取：{ tol, nonBg, closed }
+  smartTol: 45, smartRange: 40,
+  lasso: null,           // 套索路徑（影像座標）
 };
 let cw = 0, ch = 0, dpr = 1, rafId = 0;           // 畫布尺寸與動畫幀 id（需早於 applyTheme 宣告，避免暫時性死區錯誤）
 const settings = loadSettings();
@@ -619,6 +639,7 @@ async function loadImage(file) {
   S.w = w; S.h = h;
   S.name = (file.name || 'image').replace(/\.[^.]+$/, '') || 'image';
   S.mask = null; S.final = null; S.aiBlob = null; S.hasResult = false;
+  S.bgLut = null; S.smart = null; S.lasso = null;
   S.undo = []; S.redo = []; S.featherCache = { key: '', canvas: null };
   S.maxUndo = Math.max(2, Math.min(12, Math.floor(180e6 / (w * h * 4))));
   S.mode = 'original'; setSegActive('#segMode', 'mode', 'original');
@@ -717,6 +738,8 @@ async function runSegmentation() {
 async function applyAiResult(blob) {
   S.aiBlob = blob;
   await setMaskFromBlob(blob);
+  buildBgPalette();                                   // 以 AI 原始結果統計「背景色」，供智慧補回使用
+  S.smart = null;
   S.hasResult = true; S.undo = []; S.redo = []; updateUndoButtons();
   S.maskVer++; S.dirtyFinal = true;
 }
@@ -897,6 +920,16 @@ function draw() {
   }
   ctx.restore();
 
+  // 套索路徑（虛線＋淡色填充）
+  if (S.lasso && S.lasso.length > 1) {
+    ctx.save();
+    ctx.beginPath();
+    S.lasso.forEach(([ix, iy], k) => { const px = v.tx + ix * v.scale, py = v.ty + iy * v.scale; k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(108,92,231,.22)'; ctx.fill();
+    ctx.lineWidth = 2; ctx.setLineDash([7, 5]); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.restore();
+  }
   // 對比滑桿
   if (effMode === 'split') {
     const x = v.tx + S.w * S.split * v.scale;
@@ -930,7 +963,7 @@ view.addEventListener('pointerdown', (e) => {
   const [x, y] = localXY(e);
   pointers.set(e.pointerId, { x, y });
   if (pointers.size === 2) {                       // 雙指：開始縮放（若正在塗抹則先結束筆畫）
-    endStroke(); panning = null; draggingSplit = false;
+    endStroke(); panning = null; draggingSplit = false; S.lasso = null;
     const [a, b] = [...pointers.values()];
     pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, s: S.view.scale, tx: S.view.tx, ty: S.view.ty };
     cursorEl.style.display = 'none';
@@ -941,6 +974,7 @@ view.addEventListener('pointerdown', (e) => {
     const sx = S.view.tx + S.w * S.split * S.view.scale;
     if (Math.abs(x - sx) < 26) { draggingSplit = true; stage.classList.add('panning'); return; }
   }
+  if (S.tool === 'lasso' && S.hasResult && effMode() !== 'original') { S.lasso = [toImg(x, y)]; requestRender(); return; }
   if (isBrush() && effMode() !== 'original') { beginStroke(x, y); return; }
   panning = { x, y, tx: S.view.tx, ty: S.view.ty }; stage.classList.add('panning');
 });
@@ -957,6 +991,11 @@ view.addEventListener('pointermove', (e) => {
     v.scale = ns; v.tx = cx - ix * ns; v.ty = cy - iy * ns;
     clampView(); updateZoomLabel(); requestRender(); return;
   }
+  if (S.lasso) {                                   // 套索：累積路徑點（螢幕距離 > 3px 才記錄）
+    const [ix, iy] = toImg(x, y), l = S.lasso[S.lasso.length - 1];
+    if (Math.hypot(ix - l[0], iy - l[1]) * S.view.scale > 3) { S.lasso.push([ix, iy]); requestRender(); }
+    return;
+  }
   if (draggingSplit) { S.split = Math.max(0, Math.min(1, (x - S.view.tx) / (S.w * S.view.scale))); requestRender(); return; }
   if (painting) { continueStroke(x, y); return; }
   if (panning) { S.view.tx = panning.tx + (x - panning.x); S.view.ty = panning.ty + (y - panning.y); clampView(); requestRender(); }
@@ -968,7 +1007,7 @@ function pointerEnd(e) {
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
   if (pointers.size === 0) {
-    endStroke(); panning = null; draggingSplit = false; stage.classList.remove('panning');
+    endStroke(); endLasso(); panning = null; draggingSplit = false; stage.classList.remove('panning');
     if (e.pointerType !== 'mouse') cursorEl.style.display = 'none';
   } else if (pointers.size === 1 && !painting) {   // 雙指變單指：改為平移，避免畫面跳動
     const [p] = [...pointers.values()]; panning = { x: p.x, y: p.y, tx: S.view.tx, ty: S.view.ty };
@@ -1054,10 +1093,188 @@ addEventListener('keydown', (e) => {
   else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); $('#btnRedo').click(); }
   else if (!mod && S.orig) {
     if (e.key === ' ' && !e.repeat) { S.holdOriginal = true; requestRender(); e.preventDefault(); }
-    else if (e.key === 'e') setTool('erase'); else if (e.key === 'r') setTool('restore'); else if (e.key === 'v') setTool('pan');
+    else if (e.key === 'e') setTool('erase'); else if (e.key === 'r') setTool('restore'); else if (e.key === 'l') setTool('lasso'); else if (e.key === 'v') setTool('pan');
   }
 });
 addEventListener('keyup', (e) => { if (e.key === ' ' && S.holdOriginal) { S.holdOriginal = false; requestRender(); } });
+
+
+/* ---------------------------------------------------------------------
+ * 智慧補回：救回 AI 誤刪的部分（以 AI 自己判定的「背景」顏色為基準，非色差摳圖）
+ *   1. buildBgPalette：統計 AI 判為背景(alpha<8)的像素顏色，並以「前景也常出現的顏色」
+ *      （例如被誤刪的手、白色貼紙邊）剔除，得到真正的背景色盤 → 32³ 距離查表。
+ *   2. computeSmart：每個像素距背景色盤多遠 ≥ 敏感度 → 「非背景」；再做形態學閉運算，
+ *      把細黑邊線之類的窄縫橋接起來。
+ *   3. growEdges 邊緣補回 / fillHoles 填補破洞 / applyLasso 保護區：皆只修改遮罩，
+ *      原圖不動，可復原。
+ * ------------------------------------------------------------------- */
+function buildBgPalette() {
+  S.bgLut = null;
+  try {
+    const w = S.w, h = S.h, n = w * h, m = S.mask.getContext('2d').getImageData(0, 0, w, h).data, o = S.orig.getContext('2d').getImageData(0, 0, w, h).data;
+    const stride = Math.max(1, Math.floor(n / 400000)), ring = Math.max(4, Math.round(Math.min(w, h) * 0.03));
+    const bg = new Map(), fg = new Map(), bd = new Map(); let nb = 0, nf = 0, nbd = 0;
+    for (let i = 0; i < n; i += stride) {
+      const j = i * 4, a = m[j + 3];
+      if (a >= 8 && a < 200) continue;                      // 半透明邊緣不納入統計
+      const k = ((o[j] >> 4) << 8) | ((o[j + 1] >> 4) << 4) | (o[j + 2] >> 4);
+      const map = a < 8 ? bg : fg; let b = map.get(k);
+      if (!b) { b = [0, 0, 0, 0]; map.set(k, b); }
+      b[0]++; b[1] += o[j]; b[2] += o[j + 1]; b[3] += o[j + 2];
+      if (a < 8) {
+        nb++;
+        const x = i % w, y = (i / w) | 0;
+        if (x < ring || y < ring || x >= w - ring || y >= h - ring) { bd.set(k, (bd.get(k) || 0) + 1); nbd++; }   // 畫面邊緣的背景樣本
+      } else nf++;
+    }
+    if (nb < 300) return;                                    // 幾乎沒有背景可統計（例如整張都是主體）
+    // 候選顏色：夠常見、且在背景比在前景更常見
+    const cands = [...bg.entries()].filter(([k, b]) => {
+      const bs = b[0] / nb, f = fg.get(k), fs = f ? f[0] / Math.max(1, nf) : 0;
+      return bs >= 0.008 && bs >= fs * 1.2;
+    }).sort((x, y) => y[1][0] - x[1][0]).map(([k, b]) => ({ k, c: [b[1] / b[0], b[2] / b[0], b[3] / b[0]], on: false }));
+    if (!cands.length) return;
+    // 種子：畫面邊緣最常見的背景色；沒有邊緣樣本就用最常見者
+    const seedMin = nbd >= 100 ? nbd * 0.01 : Infinity;
+    cands.forEach((c) => { if ((bd.get(c.k) || 0) >= seedMin) c.on = true; });
+    if (!cands.some((c) => c.on)) cands[0].on = true;
+    // 沿色彩相連擴張：漸層暈邊會一路收進來，但與背景差很遠的色（膚色、白邊）不會
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const c of cands) {
+        if (c.on) continue;
+        for (const d of cands) { if (d.on && Math.hypot(c.c[0] - d.c[0], c.c[1] - d.c[1], c.c[2] - d.c[2]) <= 42) { c.on = true; grew = true; break; } }
+      }
+    }
+    const pal = cands.filter((c) => c.on).slice(0, 40).map((c) => c.c);
+    const lut = new Uint8Array(32768);
+    for (let r = 0; r < 32; r++) for (let g = 0; g < 32; g++) for (let b = 0; b < 32; b++) {
+      const cr = r * 8 + 4, cg = g * 8 + 4, cb = b * 8 + 4; let best = 1e9;
+      for (const p of pal) { const d = (cr - p[0]) ** 2 + (cg - p[1]) ** 2 + (cb - p[2]) ** 2; if (d < best) best = d; }
+      lut[(r << 10) | (g << 5) | b] = Math.min(255, Math.round(Math.sqrt(best)));
+    }
+    S.bgLut = lut;
+  } catch (e) { console.warn('[smart] 背景色盤建立失敗', e); S.bgLut = null; }
+}
+
+// 二值膨脹（方形視窗，滑動計數 O(n)）
+function dilate(src, w, h, r) {
+  const tmp = new Uint8Array(w * h), out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w; let c = 0;
+    for (let x = 0; x < Math.min(r, w); x++) c += src[row + x];
+    for (let x = 0; x < w; x++) { if (x + r < w) c += src[row + x + r]; if (x - r - 1 >= 0) c -= src[row + x - r - 1]; tmp[row + x] = c > 0 ? 1 : 0; }
+  }
+  for (let x = 0; x < w; x++) {
+    let c = 0;
+    for (let y = 0; y < Math.min(r, h); y++) c += tmp[y * w + x];
+    for (let y = 0; y < h; y++) { if (y + r < h) c += tmp[(y + r) * w + x]; if (y - r - 1 >= 0) c -= tmp[(y - r - 1) * w + x]; out[y * w + x] = c > 0 ? 1 : 0; }
+  }
+  return out;
+}
+function closeBinary(src, w, h, r) {                       // 閉運算 = 先膨脹再侵蝕
+  const d = dilate(src, w, h, r), inv = new Uint8Array(w * h);
+  for (let i = 0; i < inv.length; i++) inv[i] = d[i] ? 0 : 1;
+  const e = dilate(inv, w, h, r);
+  for (let i = 0; i < e.length; i++) e[i] = e[i] ? 0 : 1;
+  return e;
+}
+function computeSmart() {
+  if (!S.bgLut) return null;
+  if (S.smart && S.smart.tol === S.smartTol) return S.smart;
+  const n = S.w * S.h, o = S.orig.getContext('2d').getImageData(0, 0, S.w, S.h).data, lut = S.bgLut, tol = S.smartTol;
+  const nonBg = new Uint8Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) nonBg[i] = lut[((o[j] >> 3) << 10) | ((o[j + 1] >> 3) << 5) | (o[j + 2] >> 3)] >= tol ? 1 : 0;
+  const c = Math.max(2, Math.min(6, Math.round(Math.max(S.w, S.h) / 350)));
+  S.smart = { tol, nonBg, closed: closeBinary(nonBg, S.w, S.h, c) };
+  return S.smart;
+}
+function pushUndo() { S.undo.push(snapshotMask()); if (S.undo.length > S.maxUndo) S.undo.shift(); S.redo = []; updateUndoButtons(); }
+function finishMaskEdit() { S.maskVer++; S.dirtyFinal = true; requestRender(); }
+const NO_BG_MSG = '找不到可判斷的背景色（可能整張都被當成主體）。請改用「還原」筆刷手動塗回。';
+
+// 邊緣補回：從目前輪廓向外，沿「非背景」像素擴張（最多 range 像素）
+function growEdges() {
+  const sm = computeSmart(); if (!sm) return toast(NO_BG_MSG, 'err', 5000);
+  const w = S.w, h = S.h, n = w * h, ctx = S.mask.getContext('2d'), id = ctx.getImageData(0, 0, w, h), d = id.data;
+  const steps = new Uint8Array(n), q = new Int32Array(n); let qh = 0, qt = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (d[i * 4 + 3] < 128) continue;
+    if ((x > 0 && d[(i - 1) * 4 + 3] < 128) || (x < w - 1 && d[(i + 1) * 4 + 3] < 128) || (y > 0 && d[(i - w) * 4 + 3] < 128) || (y < h - 1 && d[(i + w) * 4 + 3] < 128)) { steps[i] = 1; q[qt++] = i; }
+  }
+  const R = S.smartRange, closed = sm.closed; let added = 0;
+  const push = (j, s) => { if (!steps[j] && d[j * 4 + 3] < 128 && closed[j]) { steps[j] = s + 1; d[j * 4] = d[j * 4 + 1] = d[j * 4 + 2] = d[j * 4 + 3] = 255; q[qt++] = j; added++; } };
+  while (qh < qt) {
+    const i = q[qh++], s = steps[i]; if (s > R) continue;
+    const x = i % w;
+    if (x > 0) push(i - 1, s); if (x < w - 1) push(i + 1, s); if (i >= w) push(i - w, s); if (i < n - w) push(i + w, s);
+  }
+  if (!added) return toast('沒有找到可補回的區域。可調大「補回範圍」或調低「背景敏感」再試。', 'info', 4500);
+  pushUndo(); ctx.putImageData(id, 0, 0); finishMaskEdit();
+  toast(`邊緣補回完成（約 ${added.toLocaleString()} 像素），不滿意可按「復原」`, 'ok', 4000);
+}
+
+// 填補破洞：被主體完全圍住的透明區域，若內容大多「不是背景色」就補回
+function fillHoles() {
+  const sm = computeSmart(), w = S.w, h = S.h, n = w * h, ctx = S.mask.getContext('2d'), id = ctx.getImageData(0, 0, w, h), d = id.data;
+  const out = new Uint8Array(n), q = new Int32Array(n); let qh = 0, qt = 0;
+  const seed = (i) => { if (!out[i] && d[i * 4 + 3] < 128) { out[i] = 1; q[qt++] = i; } };
+  for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
+  while (qh < qt) { const i = q[qh++], x = i % w; if (x > 0) seed(i - 1); if (x < w - 1) seed(i + 1); if (i >= w) seed(i - w); if (i < n - w) seed(i + w); }
+  const seen = new Uint8Array(n); let filled = 0, comps = 0; const cap = n * 0.15;
+  for (let s0 = 0; s0 < n; s0++) {
+    if (out[s0] || seen[s0] || d[s0 * 4 + 3] >= 128) continue;
+    const start = 0; let a = 0, b = 0, nb = 0; q[b++] = s0; seen[s0] = 1;
+    while (a < b) {
+      const i = q[a++]; if (sm && sm.nonBg[i]) nb++;
+      const x = i % w, nbrs = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < n - w ? i + w : -1];
+      for (const j of nbrs) if (j >= 0 && !seen[j] && !out[j] && d[j * 4 + 3] < 128) { seen[j] = 1; q[b++] = j; }
+    }
+    const size = b - start;
+    if (size <= cap && (!sm || nb / size >= 0.3)) { for (let k = 0; k < size; k++) { const j = q[k] * 4; d[j] = d[j + 1] = d[j + 2] = d[j + 3] = 255; } filled += size; comps++; }
+  }
+  if (!filled) return toast('沒有找到需要補回的破洞', 'info', 3500);
+  pushUndo(); ctx.putImageData(id, 0, 0); finishMaskEdit();
+  toast(`已補回 ${comps} 處破洞，不滿意可按「復原」`, 'ok', 4000);
+}
+
+// 保護區（套索）：圈內只補回「非背景色」的像素（含閉合後的細邊線）
+function applyLasso(pts) {
+  const sm = computeSmart(); if (!sm) return toast(NO_BG_MSG, 'err', 5000);
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  pts.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); });
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(S.w, Math.ceil(x1)); y1 = Math.min(S.h, Math.ceil(y1));
+  const bw = x1 - x0, bh = y1 - y0; if (bw < 2 || bh < 2) return toast('圈選範圍太小', 'info');
+  const pc = makeCanvas(bw, bh), pctx = pc.getContext('2d'); pctx.fillStyle = '#fff'; pctx.beginPath();
+  pts.forEach(([x, y], k) => (k ? pctx.lineTo(x - x0, y - y0) : pctx.moveTo(x - x0, y - y0))); pctx.closePath(); pctx.fill();
+  const pd = pctx.getImageData(0, 0, bw, bh).data, ctx = S.mask.getContext('2d'), id = ctx.getImageData(x0, y0, bw, bh), d = id.data; let added = 0;
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    const k = y * bw + x; if (pd[k * 4 + 3] < 128 || d[k * 4 + 3] >= 128) continue;
+    if (sm.closed[(y + y0) * S.w + x + x0]) { d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = d[k * 4 + 3] = 255; added++; }
+  }
+  if (!added) return toast('圈內沒有找到可補回的部分（顏色都接近背景）。可調低「背景敏感」，或改用「還原」筆刷。', 'info', 5000);
+  pushUndo(); ctx.putImageData(id, x0, y0); finishMaskEdit();
+  toast('已補回圈選範圍內的主體', 'ok', 3200);
+}
+function endLasso() {
+  const pts = S.lasso; S.lasso = null; requestRender();
+  if (!pts) return;
+  if (pts.length < 3) { toast('請按住並繞著被誤刪的部分畫一圈', 'info', 3200); return; }
+  runSmart('正在補回圈選範圍…', () => applyLasso(pts));
+}
+// 大圖運算可能卡頓：先顯示忙碌遮罩、讓畫面更新後再算
+async function runSmart(label, fn) {
+  if (!S.hasResult || S.busy) return;
+  busy.show(label, '處理中…'); await nextFrame(); await nextFrame();
+  try { fn(); } catch (e) { console.error(e); toast('補回失敗：' + (e.message || e), 'err', 5000); }
+  busy.hide();
+}
+$('#btnGrow').onclick = () => runSmart('正在補回邊緣…', growEdges);
+$('#btnFill').onclick = () => runSmart('正在填補破洞…', fillHoles);
+$('#smartTol').oninput = (e) => { S.smartTol = +e.target.value; $('#smartTolOut').textContent = e.target.value; };
+$('#smartRange').oninput = (e) => { S.smartRange = +e.target.value; $('#smartRangeOut').textContent = e.target.value; };
 
 /* ---------------------------------------------------------------------
  * 面板 UI：模式、工具、背景、滑桿
@@ -1066,8 +1283,10 @@ function setSegActive(sel, attr, val) { $$(sel + ' button').forEach((b) => b.cla
 $$('#segMode button').forEach((b) => b.onclick = () => { if (!S.hasResult) return; S.mode = b.dataset.mode; setSegActive('#segMode', 'mode', S.mode); requestRender(); });
 function setTool(t) {
   S.tool = t; setSegActive('#segTool', 'tool', t);
-  stage.classList.toggle('tool-brush', t !== 'pan');
-  if (t === 'pan') cursorEl.style.display = 'none';
+  stage.classList.toggle('tool-brush', t === 'erase' || t === 'restore');
+  stage.classList.toggle('tool-lasso', t === 'lasso');
+  if (t !== 'lasso') S.lasso = null;
+  if (t === 'pan' || t === 'lasso') cursorEl.style.display = 'none';
   if (t !== 'pan' && S.mode === 'original' && S.hasResult) { S.mode = 'result'; setSegActive('#segMode', 'mode', 'result'); requestRender(); }
 }
 $$('#segTool button').forEach((b) => b.onclick = () => setTool(b.dataset.tool));
